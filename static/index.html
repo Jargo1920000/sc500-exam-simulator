@@ -68,6 +68,7 @@
 <body>
 <header class="top">
   <h1>SC-500 Practice Exam Simulator</h1>
+  <a href="/topics" style="color:#fff;font-size:14px">Topics</a>
   <a href="/labs" style="color:#fff;font-size:14px">Labs</a>
   <span class="tag" id="tagModel" title="Set ANTHROPIC_MODEL in .env to change it"></span>
   <span class="tag" id="tagMode" hidden></span>
@@ -79,7 +80,7 @@
 <script>
 const app = document.getElementById('app');
 const MODE_NAMES = { full:'Full Exam Mode', quick:'Quick Exam Mode', case:'Case Study Mode', practice:'Practice Mode' };
-let cfg = {}, exam = null, cur = 0, draft = null, results = null, section = null, source = 'new';
+let cfg = {}, exam = null, cur = 0, draft = null, results = null, section = null, objective = null, count = null, source = 'new';
 
 function el(tag, attrs, ...kids) {
   const n = document.createElement(tag);
@@ -101,7 +102,7 @@ const store = { get(k){ try { return localStorage.getItem(k); } catch(e) { retur
 function tags() {
   const m = document.getElementById('tagMode'), w = document.getElementById('tagWarn');
   document.getElementById('tagModel').textContent = 'Model: ' + (exam && exam.model ? exam.model : (cfg.mock ? 'mock (no tokens)' : cfg.model || ''));
-  m.hidden = !exam; if (exam) m.textContent = MODE_NAMES[exam.mode] + (exam.section ? ': ' + exam.section : '');
+  m.hidden = !exam; if (exam) m.textContent = MODE_NAMES[exam.mode] + (exam.objective ? ': ' + exam.objective : exam.section ? ': ' + exam.section : '');
   const warn = exam && (exam.mock ? 'MOCK QUESTIONS' : (!exam.verified ? 'UNVERIFIED PRACTICE SET' : ''));
   w.hidden = !warn; w.textContent = warn || '';
 }
@@ -114,7 +115,7 @@ function ask(bodyNodes, buttons) {
 
 /* ---------- home ---------- */
 function home(error) {
-  exam = null; results = null; section = null; source = 'new'; store.set('sc500_exam', null);
+  exam = null; results = null; section = null; objective = null; count = null; source = 'new'; store.set('sc500_exam', null);
   api('/api/config').then(c => { cfg = c; }).catch(() => {}).finally(() => drawHome(error));
 }
 function drawHome(error) {
@@ -153,14 +154,14 @@ async function start(mode, allowUnverified) {
   app.replaceChildren(el('div', { class:'card', style:'text-align:center' }, el('div', { class:'spin' }),
     el('h2', {}, 'Building your exam'), el('p', { class:'muted' }, source === 'bank' ? 'Checking the official SC-500 study guide and picking saved questions.' : 'Checking the official SC-500 study guide and writing new questions with ' + (cfg.mock ? 'mock mode' : cfg.model) + '. ' + wait)));
   try {
-    const data = await api('/api/exams', { mode, allow_unverified:allowUnverified, section, source });
+    const data = await api('/api/exams', { mode, allow_unverified:allowUnverified, section, objective, count, source });
     if (data.needs_confirmation) {
-      const keep = section, keepSrc = source; home();
+      const keep = { section, objective, count, source }; home();
       ask([el('h2', {}, 'Scope cannot be verified'), el('p', {}, data.message), el('p', { class:'muted' }, 'Reason: ' + (data.error || 'unknown'))],
-          [['Cancel'], ['Continue unverified', 'primary', () => { section = keep; source = keepSrc; start(mode, true); }]]);
+          [['Cancel'], ['Continue unverified', 'primary', () => { ({ section, objective, count, source } = keep); start(mode, true); }]]);
       return;
     }
-    exam = data; section = exam.section; source = exam.source; cur = 0; store.set('sc500_exam', exam.id); openQuestion(0);
+    exam = data; section = exam.section; objective = exam.objective; count = exam.count; source = exam.source; cur = 0; store.set('sc500_exam', exam.id); openQuestion(0);
   } catch (e) { home(e.message); }
 }
 
@@ -320,18 +321,24 @@ function renderResults() {
 (async function () {
   try {
     cfg = await api('/api/config');
-    const want = new URLSearchParams(location.search).get('section');
-    if (want) { history.replaceState(null, '', '/'); const have = (cfg.bank.by_section || {})[want] || 0;
-      const run = src => { section = want; source = src; start('practice', false); };
-      if (have < cfg.modes.practice) return run('new');
+    // Arriving from the Labs or Topics page: practise one skill group or one objective.
+    const qs = new URLSearchParams(location.search), want = qs.get('section');
+    if (want) {
+      history.replaceState(null, '', '/');
+      const wantObj = qs.get('objective'), wantCount = qs.get('count') ? +qs.get('count') : null, wantSrc = qs.get('source');
+      const run = src => { section = want; objective = wantObj; count = wantCount; source = src; start('practice', false); };
+      if (wantSrc === 'new' || wantSrc === 'bank') return run(wantSrc);
+      const have = (wantObj ? (cfg.bank.by_objective || {})[wantObj] : (cfg.bank.by_section || {})[want]) || 0;
+      if (have < (wantCount || cfg.modes.practice)) return run('new');
       drawHome();
-      return ask([el('h2', {}, 'Practice questions for this lab'), el('p', {}, 'You have ' + have + ' saved questions for this skill group.')],
-                 [['Write new (uses tokens)', '', () => run('new')], ['Use saved (free)', 'primary', () => run('bank')]]); }
+      return ask([el('h2', {}, 'Practice questions for this topic'), el('p', {}, 'You have ' + have + ' saved questions for it.')],
+                 [['Write new (uses tokens)', '', () => run('new')], ['Use saved (free)', 'primary', () => run('bank')]]);
+    }
     const id = store.get('sc500_exam');
     if (id) {
       try { exam = await api('/api/exams/' + id);
             if (exam.submitted) { results = await api('/api/exams/' + id + '/results'); return renderResults(); }
-            section = exam.section; source = exam.source; return openQuestion(0); } catch (e) { /* stale id */ }
+            section = exam.section; objective = exam.objective; count = exam.count; source = exam.source; return openQuestion(0); } catch (e) { /* stale id */ }
     }
     home();
   } catch (e) { app.replaceChildren(el('div', { class:'notice err' }, 'Could not reach the app server: ' + e.message)); }

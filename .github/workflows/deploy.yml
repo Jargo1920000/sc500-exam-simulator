@@ -43,7 +43,7 @@ jobs:
 
       - name: Check the app files are present
         run: |
-          for f in app.py agent.py docs.py guide.py guide_snapshot.json labs.json requirements.txt static/index.html static/labs.html; do
+          for f in app.py agent.py docs.py guide.py guide_snapshot.json labs.json requirements.txt static/index.html static/labs.html static/topics.html; do
             [ -f "$f" ] || { echo "::error::Missing $f. The web app would fail without it."; exit 1; }
           done
 
