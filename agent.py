@@ -18,6 +18,7 @@ SYSTEM = """You write practice questions for Microsoft exam SC-500: Implementing
 
 Rules:
 - Each question tests exactly the objective assigned to it. Stay inside the official SC-500 scope. Do not speculate about real exam content.
+- When several slots share the same objective, make each question test a different decision or feature within it. Never repeat a scenario.
 - Write in the style of Microsoft certification exams: a short company scenario (Contoso, Fabrikam, Litware, Adatum, Northwind Traders, Tailwind Traders), named resources (Sub1, RG1, VM1, storage1, KV1, Workspace1), a stated need, and one or more constraints such as "The solution must follow the principle of least privilege" or "The solution must minimize administrative effort". The constraint should be what separates the best answer from answers that only work.
 - Test applied security decisions, not trivia. Wrong options must be real, plausible Microsoft features that fail for a specific reason.
 - Use accurate, current Microsoft product names and portal terms. Only rely on product behaviour you are confident is correct. Never invent features, roles or settings.

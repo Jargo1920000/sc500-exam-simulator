@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SC-500 Topics</title>
+<style>
+  :root { --bg:#f3f4f6; --card:#fff; --ink:#1b1f24; --muted:#5d6672; --line:#d9dde3; --blue:#0f5fb8; --blue-dark:#0a4a92;
+          --green:#1a7f4b; --red:#b3261e; --amber:#b26a00; --soft:#eef4fb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:16px/1.55 "Segoe UI", system-ui, -apple-system, Arial, sans-serif; background:var(--bg); color:var(--ink); }
+  header.top { background:#16202c; color:#fff; padding:12px 24px; display:flex; align-items:center; gap:16px; position:sticky; top:0; z-index:5; }
+  header.top h1 { font-size:17px; margin:0; font-weight:600; flex:1; } header.top a { color:#fff; font-size:14px; }
+  main { max-width:1040px; margin:24px auto; padding:0 16px 60px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:22px 24px; margin-bottom:16px; }
+  h2 { font-size:20px; margin:0 0 10px; } p { margin:0 0 12px; }
+  .muted { color:var(--muted); font-size:14px; } a { color:var(--blue); }
+  button { font:inherit; padding:6px 12px; border-radius:4px; border:1px solid var(--line); background:#fff; color:var(--ink); cursor:pointer; font-size:14px; white-space:nowrap; }
+  button:hover { background:#f0f2f5; } button:disabled { opacity:.45; cursor:default; } button:disabled:hover { background:#fff; }
+  button.primary { background:var(--blue); border-color:var(--blue); color:#fff; } button.primary:hover { background:var(--blue-dark); }
+  .notice { border-left:4px solid var(--amber); background:#fff8ea; padding:10px 14px; margin:0 0 14px; border-radius:0 4px 4px 0; font-size:15px; }
+  .notice.red { border-color:var(--red); background:#fdecea; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .meter { height:8px; background:#e6e9ee; border-radius:4px; overflow:hidden; width:120px; flex:none; } .meter i { display:block; height:100%; }
+  .stat { font-size:13px; color:var(--muted); min-width:110px; text-align:right; }
+  .area-hd { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; margin-bottom:6px; } .area-hd h2 { margin:0; flex:1; }
+  .sec { border-top:1px solid var(--line); padding:12px 0; }
+  .sec-hd { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .sec-hd .t { flex:1; min-width:220px; cursor:pointer; font-weight:600; } .sec-hd .t:hover { color:var(--blue); }
+  .caret { display:inline-block; width:16px; color:var(--muted); }
+  .objs { margin:10px 0 2px 16px; border-left:2px solid var(--line); padding-left:14px; }
+  .obj { display:flex; gap:12px; align-items:center; flex-wrap:wrap; padding:7px 0; }
+  .obj .t { flex:1; min-width:220px; font-size:15px; }
+  .btns { display:flex; gap:6px; }
+  .pill { font-size:12px; font-weight:600; padding:2px 8px; border-radius:10px; background:#e6e9ee; color:var(--muted); white-space:nowrap; }
+  .pill.weak { background:#fbdcd9; color:var(--red); } .pill.ok { background:#dff1e6; color:var(--green); } .pill.mid { background:#fff1d6; color:var(--amber); }
+  select { font:inherit; font-size:14px; padding:5px 8px; border:1px solid var(--line); border-radius:4px; background:#fff; }
+  .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:13px; color:var(--muted); }
+</style>
+</head>
+<body>
+<header class="top"><h1>SC-500 Topics</h1><a href="/">Exams</a><a href="/labs">Labs</a></header>
+<main id="app"></main>
+<script>
+const app = document.getElementById('app');
+let D = null, open = new Set(), sectionCount = 10, objectiveCount = 5, sortBy = 'guide';
+const store = { get(k, d){ try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch(e) { return d; } },
+                set(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e) {} } };
+open = new Set(store.get('sc500_topics_open', []));
+
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === 'class') n.className = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v === true) n.setAttribute(k, ''); else if (v !== false && v != null) n.setAttribute(k, v);
+  }
+  for (const k of kids.flat(3)) if (k != null && k !== false) n.append(k.nodeType ? k : document.createTextNode(k));
+  return n;
+}
+function show(...kids) { app.replaceChildren(...kids.flat(3).filter(k => k != null && k !== false)); }
+
+/* Open the exam page in Practice Mode, limited to one skill group or one objective. */
+function practise(section, objective, count, source) {
+  const p = new URLSearchParams({ section, count:String(count), source });
+  if (objective) p.set('objective', objective);
+  location.href = '/?' + p.toString();
+}
+function colour(pct) { return pct == null ? '#c9ced6' : pct >= 80 ? 'var(--green)' : pct >= 60 ? 'var(--amber)' : 'var(--red)'; }
+function badge(t) {
+  if (t.percent == null) return el('span', { class:'pill' }, 'Not tried');
+  const cls = t.percent >= 80 ? 'ok' : t.percent >= 60 ? 'mid' : 'weak';
+  return el('span', { class:'pill ' + cls }, t.percent >= 80 ? 'Strong' : t.percent >= 60 ? 'Getting there' : 'Weak');
+}
+function meter(t) {
+  return [el('div', { class:'meter', title:t.attempts ? t.correct + ' of ' + t.attempts + ' correct' : 'No answers yet' },
+            el('i', { style:'width:' + (t.percent ?? 0) + '%;background:' + colour(t.percent) })),
+          el('span', { class:'stat' }, t.attempts ? t.percent + '% of ' + t.attempts + (t.attempts === 1 ? ' answer' : '') : 'No answers yet')];
+}
+function buttons(section, objective, t, count) {
+  return el('div', { class:'btns' },
+    el('button', { class:'primary', title:'Claude writes ' + count + ' new questions. Uses tokens.', onclick:e => { e.stopPropagation(); practise(section, objective, count, 'new'); } }, count + ' new'),
+    el('button', { disabled:t.saved < count, title:t.saved < count ? 'Needs ' + count + ' saved. You have ' + t.saved + '.' : 'Uses saved questions. Free.',
+                   onclick:e => { e.stopPropagation(); practise(section, objective, count, 'bank'); } }, count + ' saved (free)'));
+}
+function weakest() {
+  const tried = [], untried = [];
+  for (const a of D.areas) for (const s of a.sections) (s.attempts ? tried : untried).push(s);
+  tried.sort((x, y) => x.percent - y.percent);
+  return tried.find(s => s.percent < 80) || untried[0] || tried[0];
+}
+function sorted(secs) {
+  if (sortBy === 'guide') return secs;
+  return [...secs].sort((x, y) => (x.percent ?? -1) - (y.percent ?? -1));
+}
+function toggle(name) { open.has(name) ? open.delete(name) : open.add(name); store.set('sc500_topics_open', [...open]); render(); }
+
+function render() {
+  const allSecs = D.areas.flatMap(a => a.sections), allObjs = allSecs.flatMap(s => s.objectives);
+  const tried = allObjs.filter(o => o.attempts).length;
+  const att = allObjs.reduce((n, o) => n + o.attempts, 0), cor = allObjs.reduce((n, o) => n + o.correct, 0);
+  const w = weakest();
+  show(
+    D.mock ? el('div', { class:'notice' }, 'Mock mode is on. New questions are placeholders.') : null,
+    !D.verified ? el('div', { class:'notice' }, 'The live study guide could not be reached. These topics come from the saved copy dated ' + D.checked_at + '.') : null,
+    el('div', { class:'card' },
+      el('h2', {}, 'Practise by topic'),
+      el('p', { class:'muted' }, 'Every skill group and objective in the ', el('a', { href:D.guide_url, target:'_blank', rel:'noopener' }, 'official SC-500 study guide'),
+        '. Pick a topic to get Practice Mode questions on just that topic, with the answer and a Microsoft Learn link after each one.'),
+      el('div', { class:'row', style:'margin-bottom:12px' },
+        el('b', {}, tried + ' of ' + allObjs.length + ' objectives tried'),
+        el('span', { class:'muted' }, att ? '· ' + Math.round(100 * cor / att) + '% correct overall, from ' + att + (att === 1 ? ' answer' : ' answers') : '· no answers yet')),
+      w ? el('div', { class:'row', style:'margin-bottom:12px' },
+        el('span', {}, (w.attempts ? 'Weakest skill group: ' : 'Not tried yet: '), el('b', {}, w.name)),
+        el('button', { class:'primary', onclick:() => practise(w.name, null, sectionCount, 'new') }, 'Practise it now')) : null,
+      el('div', { class:'row' },
+        el('label', { class:'muted' }, 'Questions per skill group ',
+          el('select', { onchange:e => { sectionCount = +e.target.value; store.set('sc500_topics_sec', sectionCount); render(); } },
+            [5, 10, 15, 20].map(n => el('option', { value:n, selected:n === sectionCount }, String(n))))),
+        el('label', { class:'muted' }, 'Questions per objective ',
+          el('select', { onchange:e => { objectiveCount = +e.target.value; store.set('sc500_topics_obj', objectiveCount); render(); } },
+            [3, 5, 10].map(n => el('option', { value:n, selected:n === objectiveCount }, String(n))))),
+        el('label', { class:'muted' }, 'Order ',
+          el('select', { onchange:e => { sortBy = e.target.value; store.set('sc500_topics_sort', sortBy); render(); } },
+            el('option', { value:'guide', selected:sortBy === 'guide' }, 'As in the study guide'),
+            el('option', { value:'weak', selected:sortBy === 'weak' }, 'Weakest first')))),
+      el('div', { class:'legend', style:'margin-top:12px' },
+        el('span', {}, '"New" questions are written by Claude and use tokens.'),
+        el('span', {}, '"Saved" questions come from your bank and are free.'))),
+    D.areas.map(a => el('div', { class:'card' },
+      el('div', { class:'area-hd' }, el('h2', {}, a.name), el('span', { class:'muted' }, a.low + '–' + a.high + '% of the exam'), meter(a)),
+      sorted(a.sections).map(s => { const isOpen = open.has(s.name);
+        return el('div', { class:'sec' },
+          el('div', { class:'sec-hd' },
+            el('span', { class:'t', onclick:() => toggle(s.name) }, el('span', { class:'caret' }, isOpen ? '▾' : '▸'), s.name,
+              el('span', { class:'muted', style:'font-weight:400' }, ' · ' + s.objectives.length + ' objectives · ' + s.saved + ' saved')),
+            badge(s), meter(s), buttons(s.name, null, s, sectionCount)),
+          isOpen ? el('div', { class:'objs' }, s.objectives.map(o => el('div', { class:'obj' },
+            el('span', { class:'t' }, o.name, el('span', { class:'muted' }, ' · ' + o.saved + ' saved')),
+            meter(o), buttons(s.name, o.name, o, objectiveCount)))) : null); }))));
+}
+
+(async function () {
+  sectionCount = store.get('sc500_topics_sec', 10); objectiveCount = store.get('sc500_topics_obj', 5); sortBy = store.get('sc500_topics_sort', 'guide');
+  try {
+    const r = await fetch('/api/topics');
+    if (!r.ok) throw new Error('Request failed (' + r.status + ')');
+    D = await r.json(); render();
+  } catch (e) { show(el('div', { class:'notice red' }, 'Could not load the topics: ' + e.message)); }
+})();
+</script>
+</body>
+</html>

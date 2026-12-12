@@ -167,9 +167,12 @@ def _from_bank(mode: str, areas: list[dict], total: int):
 def _bank_stats() -> dict:
     bank = _bank()
     by_section: dict[str, int] = {}
+    by_objective: dict[str, int] = {}
     for q in bank["questions"]:
         by_section[q["section"]] = by_section.get(q["section"], 0) + 1
-    return {"questions": len(bank["questions"]), "cases": len(bank["cases"]), "by_section": by_section}
+        by_objective[q["objective"]] = by_objective.get(q["objective"], 0) + 1
+    return {"questions": len(bank["questions"]), "cases": len(bank["cases"]),
+            "by_section": by_section, "by_objective": by_objective}
 
 
 # ---------- views ----------
@@ -199,7 +202,8 @@ def _public(exam: dict) -> dict:
         "id": exam["id"], "mode": exam["mode"], "submitted": exam["submitted"],
         "verified": exam["verified"], "guide_checked_at": exam["guide_checked_at"],
         "mock": exam.get("mock", False), "case": exam.get("case"), "status": _status(exam),
-        "section": exam.get("section"), "source": exam.get("source", "new"), "model": exam.get("model"),
+        "section": exam.get("section"), "objective": exam.get("objective"), "count": exam.get("count"),
+        "source": exam.get("source", "new"), "model": exam.get("model"),
         "questions": [{"id": q["id"], "type": q["type"], "stem": q["stem"], "options": q["options"],
                        "required": q["required"], "answer": q["answer"], "flagged": q["flagged"],
                        # Practice Mode only: feedback for questions the user has already checked.
@@ -275,7 +279,9 @@ def _results(exam: dict) -> dict:
 class NewExam(BaseModel):
     mode: str
     allow_unverified: bool = False
-    section: str | None = None  # limit questions to one skill group (used by the Labs page)
+    section: str | None = None    # limit questions to one skill group (Labs and Topics pages)
+    objective: str | None = None  # limit questions to one objective (Topics page)
+    count: int | None = None      # Practice Mode only: how many questions, 3 to 20
     source: str = "new"         # "new" = Claude writes questions (uses tokens). "bank" = reuse saved ones (free)
 
 
@@ -297,6 +303,87 @@ class Flag(BaseModel):
 @app.get("/")
 def index():
     return FileResponse(BASE / "static" / "index.html")
+
+
+# ---------- topics ----------
+
+TOPIC_MIN, TOPIC_MAX = 3, 20
+_guide_cache: dict = {"at": 0.0, "guide": None}
+
+
+def _cached_guide() -> dict:
+    """The study guide for the Topics page. Re-read at most once an hour, so the page loads fast."""
+    import time
+    if not _guide_cache["guide"] or time.time() - _guide_cache["at"] > 3600:
+        _guide_cache["guide"] = guide_mod.load_guide()
+        _guide_cache["at"] = time.time()
+    return _guide_cache["guide"]
+
+
+def _filter_areas(areas: list[dict], section: str | None, objective: str | None) -> list[dict]:
+    """Keep only the chosen skill group and objective. 404 if they're not in the current guide."""
+    if not section and not objective:
+        return areas
+    out = []
+    for a in areas:
+        secs = []
+        for sec in a["sections"]:
+            if section and sec["name"] != section:
+                continue
+            objs = [o for o in sec["objectives"] if not objective or o == objective]
+            if objs:
+                secs.append({**sec, "objectives": objs})
+        if secs:
+            out.append({**a, "sections": secs})
+    if not out:
+        raise HTTPException(404, "That topic is not in the current study guide.")
+    return out
+
+
+def _topic_scores() -> dict[str, dict]:
+    """Attempts and correct answers per objective, from submitted exams and checked practice questions."""
+    scores: dict[str, dict] = {}
+    for path in SESSIONS.glob("*.json"):
+        try:
+            exam = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for q in exam.get("questions", []):
+            if not q.get("answer") or not (exam.get("submitted") or q.get("checked")):
+                continue
+            s = scores.setdefault(q["objective"], {"attempts": 0, "correct": 0})
+            s["attempts"] += 1
+            s["correct"] += int(_is_correct(q))
+    return scores
+
+
+@app.get("/topics")
+def topics_page():
+    return FileResponse(BASE / "static" / "topics.html")
+
+
+@app.get("/api/topics")
+def topics():
+    g = _cached_guide()
+    stats = _bank_stats()
+    scores = _topic_scores()
+
+    def score(objectives: list[str]) -> dict:
+        a = sum(scores.get(o, {}).get("attempts", 0) for o in objectives)
+        c = sum(scores.get(o, {}).get("correct", 0) for o in objectives)
+        return {"attempts": a, "correct": c, "percent": round(100 * c / a) if a else None}
+
+    areas = []
+    for a in g["areas"]:
+        secs = []
+        for sec in a["sections"]:
+            objs = [{"name": o, "saved": stats["by_objective"].get(o, 0), **score([o])} for o in sec["objectives"]]
+            secs.append({"name": sec["name"], "saved": sum(o["saved"] for o in objs),
+                         **score(sec["objectives"]), "objectives": objs})
+        all_objs = [o for sec in a["sections"] for o in sec["objectives"]]
+        areas.append({"name": a["name"], "low": a["low"], "high": a["high"], **score(all_objs), "sections": secs})
+    return {"verified": g["verified"], "checked_at": g["checked_at"], "guide_url": guide_mod.GUIDE_URL,
+            "mock": agent.MOCK, "model": agent.MODEL, "min": TOPIC_MIN, "max": TOPIC_MAX, "areas": areas}
 
 
 # ---------- labs ----------
@@ -381,12 +468,9 @@ def create_exam(body: NewExam):
                            "scope cannot be verified. You can continue with an UNVERIFIED practice set "
                            f"built from a saved copy of the guide dated {g['checked_at']}."}
     total = MODES[body.mode]
-    areas = g["areas"]
-    if body.section:
-        areas = [{**a, "sections": [s for s in a["sections"] if s["name"] == body.section]} for a in areas]
-        areas = [a for a in areas if a["sections"]]
-        if not areas:
-            raise HTTPException(404, "That skill group is not in the current study guide.")
+    if body.count is not None and body.mode == "practice":
+        total = max(TOPIC_MIN, min(TOPIC_MAX, body.count))
+    areas = _filter_areas(g["areas"], body.section, body.objective)
     case = None
     if use_bank:
         case, written = _from_bank(body.mode, areas, total)
@@ -411,7 +495,8 @@ def create_exam(body: NewExam):
     exam = {"id": uuid.uuid4().hex, "mode": body.mode, "submitted": False,
             "created": datetime.now(timezone.utc).isoformat(), "verified": g["verified"],
             "guide_checked_at": g["checked_at"], "mock": agent.MOCK, "case": case,
-            "section": body.section, "source": "bank" if use_bank else "new",
+            "section": body.section, "objective": body.objective, "source": "bank" if use_bank else "new",
+            "count": total if body.mode == "practice" and body.count is not None else None,
             "model": "saved questions (no tokens)" if use_bank else ("mock (no tokens)" if agent.MOCK else agent.MODEL),
             "area_names": [a["name"] for a in g["areas"]], "questions": questions}
     with LOCK:

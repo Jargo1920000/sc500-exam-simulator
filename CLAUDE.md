@@ -58,7 +58,9 @@ The exam pipeline runs across four Python modules:
    - Scoring gives no partial credit. The score is scaled to 1000 and the pass mark is 700.
 4. **`docs.py`** resolves each question's `doc_query` to an exact Microsoft Learn page. It tries the Learn search API, then the Learn MCP endpoint, then falls back to a search link. Results are cached in the data dir.
 
-Frontend: two static pages, `static/index.html` (exam) and `static/labs.html` (labs). There is no build step.
+Frontend: three static pages, `static/index.html` (exam), `static/topics.html` (practice by topic) and `static/labs.html` (labs). There is no build step.
+
+Topics: `GET /api/topics` returns every area, skill group and objective from the guide, with saved-question counts and your accuracy from `sessions/`. The Topics and Labs pages open the exam page with `?section=`, and optionally `objective=`, `count=` and `source=`. `POST /api/exams` filters to that topic with `_filter_areas`, and `count` (3 to 20) applies to Practice Mode only.
 
 Labs: `labs.json` holds all lab content (scenarios, tasks, steps, checks, clean-up), and the labs page renders it. `terraform/modules/sc500-labs/` has one `labNN_*.tf` per lab. Each lab is gated by `local.lab.<id>`, which comes from `var.enabled_labs`. The lab ids in `labs.json` must match that list in `modules/sc500-labs/main.tf`. Locally, `POST /api/labs/selection` rewrites the `enabled_labs` and `deploy_firewall` lines in `terraform/terraform.tfvars`. When hosted, it returns the lines for the user to paste instead.
 

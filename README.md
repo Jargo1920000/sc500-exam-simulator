@@ -176,6 +176,18 @@ Put these in `.env` on your computer. On Azure they are app settings.
 
 **Practice Mode** checks each answer as you go and shows the correct answer, the reason and a Microsoft Learn link. Because you see answers, its score is not a readiness check. Use Quick or Full for that.
 
+### Practise by topic
+
+Open **Topics** in the header. It lists every skill group and objective in the study guide, with your accuracy and how many saved questions you have for each.
+
+- **Skill group buttons** give 5 to 20 Practice Mode questions on that group. Pick the number at the top of the page.
+- **Objective buttons** give 3 to 10 questions on one objective. Expand a skill group to see them.
+- **New** asks Claude to write questions and uses tokens. **Saved** uses your bank for free, and stays grey until you have enough.
+- **Practise it now** picks your weakest skill group, or one you haven't tried.
+- **Weakest first** sorts each area by accuracy.
+
+Accuracy counts submitted exams and checked Practice Mode answers.
+
 ---
 
 ## Tokens, cost and the question bank
